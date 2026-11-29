@@ -533,8 +533,6 @@
                 id: data.id,
                 mehsul: data.mehsul,
                 musteri: data.musteri,
-                telefon: data.telefon,
-                baglamaNomre: data.baglamaNomre || data.baglama_nomre,
                 izlemeKodu: data.izlemeKodu || data.izleme_kodu,
                 status: normalizeStage(data.status),
                 tarix: data.tarix,
@@ -556,8 +554,7 @@
           if (saved) {
             const parsed = JSON.parse(saved);
             const found = parsed.find(
-              o => (o.izlemeKodu && o.izlemeKodu.toLowerCase() === clean) ||
-                   (o.baglamaNomre && o.baglamaNomre.toLowerCase() === clean)
+              o => (o.izlemeKodu && o.izlemeKodu.toLowerCase() === clean)
             );
             if (found) {
               setTrackedOrder({
@@ -754,22 +751,12 @@
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-mono">
                     <div className="theme-card-subtle p-3.5 rounded-xl border">
                       <span className="text-zinc-500 block text-[10px] uppercase mb-1">{t("trackCode")}</span>
                       <div className="flex items-center justify-between gap-2">
                         <span className={`font-bold ${isDark ? "text-white" : "text-black"}`}>{trackedOrder.izlemeKodu}</span>
                         <button onClick={() => copyToClipboard(trackedOrder.izlemeKodu)} title="Kopyala" className="text-zinc-400 hover:text-white">
-                          <Icons.Copy size={13} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="theme-card-subtle p-3.5 rounded-xl border">
-                      <span className="text-zinc-500 block text-[10px] uppercase mb-1">{t("parcelNo")}</span>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={`font-bold ${isDark ? "text-white" : "text-black"}`}>{trackedOrder.baglamaNomre}</span>
-                        <button onClick={() => copyToClipboard(trackedOrder.baglamaNomre)} title="Kopyala" className="text-zinc-400 hover:text-white">
                           <Icons.Copy size={13} />
                         </button>
                       </div>
@@ -792,9 +779,6 @@
                     <div className="flex items-center gap-3 p-3.5 rounded-xl border theme-card-subtle">
                       <span className="text-zinc-500 whitespace-nowrap">{t("customer")}:</span>
                       <span className={`font-bold ${isDark ? "text-zinc-200" : "text-zinc-900"}`}>{trackedOrder.musteri || "—"}</span>
-                      {trackedOrder.telefon && (
-                        <span className="text-zinc-500 ml-auto font-mono">{trackedOrder.telefon}</span>
-                      )}
                     </div>
                     <div className="flex items-center gap-3 p-3.5 rounded-xl border theme-card-subtle">
                       <span className="text-zinc-500 whitespace-nowrap">{t("notes")}:</span>
@@ -993,8 +977,8 @@
                         const IconCmp = st.icon;
                         const stageTitle = st.titles[lang] || st.titles.az;
                         
-                        // Exact arrival date for this stage
-                        const rawDate = (trackedOrder.stageDates && trackedOrder.stageDates[st.id]) || (isPassed || isCurrent ? trackedOrder.tarix : null);
+                        // Exact arrival date for this stage (only stage 1 falls back to order date)
+                        const rawDate = (trackedOrder.stageDates && trackedOrder.stageDates[st.id]) || (st.id === 1 ? trackedOrder.tarix : null);
                         const stageDateFormatted = rawDate ? formatDateDisplay(rawDate) : null;
 
                         return (
@@ -1039,10 +1023,16 @@
                               </div>
 
                               {/* EXACT ARRIVAL DATE DISPLAY */}
-                              {(isPassed || isCurrent) && stageDateFormatted ? (
-                                <span className={`text-[10px] font-mono block mt-1 ${isCurrent ? "text-emerald-400 font-bold" : "text-zinc-400"}`}>
-                                  {stageDateFormatted}
-                                </span>
+                              {(isPassed || isCurrent) ? (
+                                stageDateFormatted ? (
+                                  <span className={`text-[10px] font-mono block mt-1 ${isCurrent ? "text-emerald-400 font-bold" : "text-zinc-400"}`}>
+                                    {stageDateFormatted}
+                                  </span>
+                                ) : (
+                                  <span className={`text-[10px] font-mono block mt-1 ${isCurrent ? "text-emerald-400 font-bold" : "text-zinc-500"}`}>
+                                    {isCurrent ? t("stageCurrent") : t("stageCompleted")}
+                                  </span>
+                                )
                               ) : (
                                 <span className="text-[10px] font-mono text-zinc-500 block mt-1">
                                   {t("stageUpcoming")}

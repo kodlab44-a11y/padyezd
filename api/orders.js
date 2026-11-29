@@ -45,14 +45,12 @@ module.exports = async (req, res) => {
       if (code) {
         const clean = String(code).trim().toLowerCase();
         const rows = await sql`
-          SELECT id, mehsul, musteri, telefon, 
-                 baglama_nomre AS "baglamaNomre", 
+          SELECT id, mehsul, musteri, 
                  izleme_kodu AS "izlemeKodu", 
                  status, tarix::text, qeyd,
                  stage_dates AS "stageDates"
           FROM orders
           WHERE LOWER(izleme_kodu) = ${clean} 
-             OR LOWER(baglama_nomre) = ${clean}
              OR LOWER(COALESCE(xarici_izleme, '')) = ${clean}
              OR LOWER(COALESCE(xarici_baglama, '')) = ${clean}
           LIMIT 1
@@ -133,7 +131,7 @@ module.exports = async (req, res) => {
         )
         VALUES (
           ${orderId.toString()}, ${mehsul}, ${musteri || ''}, ${telefon || ''}, 
-          ${baglamaNomre}, ${izlemeKodu}, 
+          ${baglamaNomre || ''}, ${izlemeKodu}, 
           ${xariciBaglama || ''}, ${xariciIzleme || ''},
           ${Number(mayaCny) || 0}, ${Number(mayaAzn) || 0}, ${Number(kargo) || 0}, 
           ${Number(satis) || 0}, ${status || 'sifaris verilib'}, 
