@@ -1,5 +1,6 @@
 const { neon } = require('@neondatabase/serverless');
 const crypto = require('crypto');
+const { createSessionToken, verifySessionToken } = require('./_authHelper');
 
 function getSql() {
   const connString = process.env.POSTGRES_URL || process.env.DATABASE_URL;
@@ -69,15 +70,15 @@ module.exports = async (req, res) => {
 
         const salt = crypto.randomBytes(16).toString('hex');
         const passwordHash = hashPassword(trimmed, salt);
-        const sessionToken = crypto.randomBytes(32).toString('hex');
+        const sessionToken = createSessionToken(passwordHash);
 
         await sql`
           INSERT INTO admin_auth (id, password_hash, salt, session_token, updated_at)
-          VALUES (1, ${passwordHash}, ${salt}, ${sessionToken}, NOW())
+          VALUES (1, ${passwordHash}, ${salt}, ${null}, NOW())
           ON CONFLICT (id) DO UPDATE SET
             password_hash = EXCLUDED.password_hash,
             salt = EXCLUDED.salt,
-            session_token = EXCLUDED.session_token,
+            session_token = NULL,
             updated_at = NOW();
         `;
 
@@ -98,10 +99,10 @@ module.exports = async (req, res) => {
           return res.status(401).json({ error: "Şifrə yanlışdır!" });
         }
 
-        const sessionToken = crypto.randomBytes(32).toString('hex');
+        const sessionToken = createSessionToken(password_hash);
         await sql`
           UPDATE admin_auth 
-          SET session_token = ${sessionToken}, updated_at = NOW() 
+          SET updated_at = NOW() 
           WHERE id = 1
         `;
 
@@ -115,8 +116,8 @@ module.exports = async (req, res) => {
           return res.status(401).json({ valid: false });
         }
 
-        const rows = await sql`SELECT session_token FROM admin_auth WHERE id = 1 LIMIT 1`;
-        if (rows.length > 0 && rows[0].session_token && rows[0].session_token === checkToken) {
+        const rows = await sql`SELECT password_hash, session_token FROM admin_auth WHERE id = 1 LIMIT 1`;
+        if (rows.length > 0 && verifySessionToken(checkToken, rows[0])) {
           return res.status(200).json({ valid: true });
         }
         return res.status(401).json({ valid: false });
@@ -130,13 +131,14 @@ module.exports = async (req, res) => {
           return res.status(400).json({ error: "Sistemdə şifrə yoxdur" });
         }
 
-        const { password_hash, salt, session_token } = rows[0];
-        const inputHash = hashPassword(String(password || '').trim(), salt);
+        const { password_hash, salt } = rows[0];
+        const oldInput = String(password || '').trim();
+        const inputHash = hashPassword(oldInput, salt);
 
-        const isOldPasswordValid = inputHash === password_hash;
-        const isTokenValid = checkToken && checkToken === session_token;
+        const isOldPasswordValid = oldInput.length > 0 && inputHash === password_hash;
+        const isTokenValid = verifySessionToken(checkToken, rows[0]);
 
-        if (!isOldPasswordValid && !isTokenValid) {
+        if ((oldInput.length > 0 && !isOldPasswordValid) || (!isOldPasswordValid && !isTokenValid)) {
           return res.status(401).json({ error: "Cari şifrə yanlışdır!" });
         }
 
@@ -147,13 +149,13 @@ module.exports = async (req, res) => {
 
         const newSalt = crypto.randomBytes(16).toString('hex');
         const newPasswordHash = hashPassword(trimmedNew, newSalt);
-        const newSessionToken = crypto.randomBytes(32).toString('hex');
+        const newSessionToken = createSessionToken(newPasswordHash);
 
         await sql`
           UPDATE admin_auth 
           SET password_hash = ${newPasswordHash}, 
               salt = ${newSalt}, 
-              session_token = ${newSessionToken}, 
+              session_token = NULL, 
               updated_at = NOW() 
           WHERE id = 1
         `;

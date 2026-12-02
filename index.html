@@ -525,7 +525,7 @@
         setSearchAttempted(true);
 
         try {
-          const res = await fetch("/api/orders?code=" + encodeURIComponent(clean));
+          const res = await fetch("/api/orders?code=" + encodeURIComponent(clean), { cache: "no-store" });
           if (res.ok) {
             const data = await res.json();
             if (data && (data.izlemeKodu || data.izleme_kodu)) {

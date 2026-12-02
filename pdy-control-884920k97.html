@@ -217,6 +217,7 @@
       const [statusFilter, setStatusFilter] = useState("all");
       const [showModal, setShowModal] = useState(false);
       const [editId, setEditId] = useState(null);
+      const [isSaving, setIsSaving] = useState(false);
       const [toast, setToast] = useState(null);
 
       // Bulk Selection States
@@ -325,7 +326,8 @@
 
         try {
           const res = await fetch("/api/orders", {
-            headers: { "x-admin-token": token }
+            headers: { "x-admin-token": token },
+            cache: "no-store"
           });
           if (res.status === 401) {
             sessionStorage.removeItem("padyezd_admin_token");
@@ -338,16 +340,26 @@
             if (Array.isArray(cloudOrders)) {
               const cloudIds = new Set(cloudOrders.map(o => String(o.id)));
               const unsynced = localList.filter(o => !cloudIds.has(String(o.id)));
+              const syncedNow = [];
 
               for (const item of unsynced) {
-                fetch("/api/orders", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", "x-admin-token": token },
-                  body: JSON.stringify(item)
-                }).catch(() => {});
+                try {
+                  const sRes = await fetch("/api/orders", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "x-admin-token": token },
+                    body: JSON.stringify(item)
+                  });
+                  if (sRes.ok) {
+                    syncedNow.push(item);
+                  }
+                } catch (e) {}
               }
 
-              const merged = [...unsynced, ...cloudOrders];
+              if (syncedNow.length > 0) {
+                showToast(`${syncedNow.length} gözləyən sifariş bazaya sinxronlaşdırıldı`);
+              }
+
+              const merged = [...syncedNow, ...cloudOrders];
               setOrders(merged);
               localStorage.setItem("padyezd_orders", JSON.stringify(merged));
               return;
@@ -362,29 +374,54 @@
       }, [isAuthed]);
 
       const persistOrders = async (newOrders, actionOrder = null, isDelete = false) => {
+        const token = getAdminToken();
+        if (actionOrder) {
+          if (!token) {
+            setIsAuthed(false);
+            showToast("Sessiya bitib, yenidən daxil olun!", "error");
+            return false;
+          }
+
+          try {
+            const res = isDelete
+              ? await fetch("/api/orders?id=" + encodeURIComponent(actionOrder.id), {
+                  method: "DELETE",
+                  headers: { "x-admin-token": token }
+                })
+              : await fetch("/api/orders", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    "x-admin-token": token
+                  },
+                  body: JSON.stringify(actionOrder)
+                });
+
+            if (res.status === 401) {
+              sessionStorage.removeItem("padyezd_admin_token");
+              setIsAuthed(false);
+              showToast("Sessiya bitib! Yenidən daxil olun — dəyişiklik bazaya yazılmadı.", "error");
+              return false;
+            }
+
+            if (!res.ok) {
+              let errMsg = "Server xətası";
+              try {
+                const errData = await res.json();
+                if (errData && errData.error) errMsg = errData.error;
+              } catch (e) {}
+              showToast(`Bazaya yazılmadı: ${errMsg}`, "error");
+              return false;
+            }
+          } catch (err) {
+            showToast("İnternet/Server əlaqə xətası! Sifariş bazaya yazılmadı.", "error");
+            return false;
+          }
+        }
+
         setOrders(newOrders);
         localStorage.setItem("padyezd_orders", JSON.stringify(newOrders));
-
-        const token = getAdminToken();
-        if (actionOrder && token) {
-          try {
-            if (isDelete) {
-              await fetch("/api/orders?id=" + encodeURIComponent(actionOrder.id), {
-                method: "DELETE",
-                headers: { "x-admin-token": token }
-              });
-            } else {
-              await fetch("/api/orders", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  "x-admin-token": token
-                },
-                body: JSON.stringify(actionOrder)
-              });
-            }
-          } catch (err) {}
-        }
+        return true;
       };
 
       const handleFirstTimeSetup = async (e) => {
@@ -596,17 +633,26 @@
           ? orders.map(o => o.id === editId ? orderToSave : o)
           : [orderToSave, ...orders];
 
-        await persistOrders(updatedList, orderToSave, false);
-        showToast(editId ? "Sifariş yeniləndi" : "Yeni sifariş yaradıldı");
-        setShowModal(false);
+        setIsSaving(true);
+        try {
+          const ok = await persistOrders(updatedList, orderToSave, false);
+          if (ok) {
+            showToast(editId ? "Sifariş yeniləndi" : "Yeni sifariş yaradıldı");
+            setShowModal(false);
+          }
+        } finally {
+          setIsSaving(false);
+        }
       };
 
       const handleDeleteOrder = async (orderId) => {
         if (confirm("Bu sifarişi silmək istədiyinizdən əminsiniz?")) {
           const toDelete = orders.find(o => o.id === orderId) || { id: orderId };
           const updatedList = orders.filter(o => o.id !== orderId);
-          await persistOrders(updatedList, toDelete, true);
-          showToast("Sifariş silindi");
+          const ok = await persistOrders(updatedList, toDelete, true);
+          if (ok) {
+            showToast("Sifariş silindi");
+          }
         }
       };
 
@@ -630,8 +676,10 @@
         };
 
         const updatedList = orders.map(o => o.id === orderId ? updatedOrder : o);
-        await persistOrders(updatedList, updatedOrder, false);
-        showToast("Status: " + STAGE_LABELS[nextStage]);
+        const ok = await persistOrders(updatedList, updatedOrder, false);
+        if (ok) {
+          showToast("Status: " + STAGE_LABELS[nextStage]);
+        }
       };
 
       const handleStatusSelect = async (orderId, newStatus) => {
@@ -653,8 +701,10 @@
         };
 
         const updatedList = orders.map(o => o.id === orderId ? updatedOrder : o);
-        await persistOrders(updatedList, updatedOrder, false);
-        showToast("Status: " + STAGE_LABELS[norm]);
+        const ok = await persistOrders(updatedList, updatedOrder, false);
+        if (ok) {
+          showToast("Status: " + STAGE_LABELS[norm]);
+        }
       };
 
       const filteredOrders = useMemo(() => {
@@ -783,10 +833,14 @@
           return o;
         });
 
-        setOrders(updatedOrdersList);
-
         try {
           const token = getAdminToken();
+          if (!token) {
+            setIsAuthed(false);
+            showToast("Sessiya bitib, yenidən daxil olun!", "error");
+            return;
+          }
+
           const payload = {
             bulk: true,
             orders: selectedOrderIds.map(id => {
@@ -808,7 +862,16 @@
             body: JSON.stringify(payload)
           });
 
+          if (res.status === 401) {
+            sessionStorage.removeItem("padyezd_admin_token");
+            setIsAuthed(false);
+            showToast("Sessiya bitib! Yenidən daxil olun.", "error");
+            return;
+          }
+
           if (res.ok) {
+            setOrders(updatedOrdersList);
+            localStorage.setItem("padyezd_orders", JSON.stringify(updatedOrdersList));
             showToast(`${selectedOrderIds.length} sifarişin mərhələsi yeniləndi: ${STAGE_LABELS[bulkStage]}`);
           } else {
             showToast("Serverdə yeniləmə xətası!", "error");
@@ -1889,9 +1952,10 @@
                     </button>
                     <button
                       type="submit"
-                      className={`px-6 py-2.5 rounded-lg font-bold text-xs ${isDark ? "bg-white hover:bg-zinc-200 text-black" : "bg-black hover:bg-zinc-800 text-white"}`}
+                      disabled={isSaving}
+                      className={`px-6 py-2.5 rounded-lg font-bold text-xs disabled:opacity-50 ${isDark ? "bg-white hover:bg-zinc-200 text-black" : "bg-black hover:bg-zinc-800 text-white"}`}
                     >
-                      {editId ? "Dəyişiklikləri Yadda Saxla" : "Sifarişi Yarat"}
+                      {isSaving ? "Yadda saxlanılır..." : editId ? "Dəyişiklikləri Yadda Saxla" : "Sifarişi Yarat"}
                     </button>
                   </div>
                 </form>

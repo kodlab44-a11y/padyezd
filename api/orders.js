@@ -1,4 +1,5 @@
 const { neon } = require('@neondatabase/serverless');
+const { verifySessionToken } = require('./_authHelper');
 
 function getSql() {
   const connString = process.env.POSTGRES_URL || process.env.DATABASE_URL;
@@ -12,16 +13,17 @@ async function verifyAdminAuth(req, sql) {
   const token = req.headers['x-admin-token'] || req.headers['x-admin-key'] || req.query.adminKey || (req.body && req.body.adminToken);
   if (!token) return false;
 
-  const rows = await sql`SELECT session_token FROM admin_auth WHERE id = 1 LIMIT 1`;
-  if (rows.length === 0 || !rows[0].session_token) return false;
-  return rows[0].session_token === token;
+  const rows = await sql`SELECT password_hash, session_token FROM admin_auth WHERE id = 1 LIMIT 1`;
+  if (rows.length === 0) return false;
+  return verifySessionToken(token, rows[0]);
 }
 
 module.exports = async (req, res) => {
-  // CORS Headers
+  // CORS & No-Cache Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-admin-key, x-admin-token');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -43,16 +45,24 @@ module.exports = async (req, res) => {
 
       // Public tracking search by code
       if (code) {
-        const clean = String(code).trim().toLowerCase();
+        const cleanNorm = String(code).trim().toLowerCase().replace(/[\s-]+/g, '');
+        if (!cleanNorm) {
+          return res.status(400).json({ error: "İzləmə kodu daxil edin" });
+        }
+        const isNumericOnly = /^\d+$/.test(cleanNorm);
+        const pdNorm = 'pd' + cleanNorm;
+
         const rows = await sql`
           SELECT id, mehsul, musteri, 
                  izleme_kodu AS "izlemeKodu", 
                  status, tarix::text, qeyd,
                  stage_dates AS "stageDates"
           FROM orders
-          WHERE LOWER(izleme_kodu) = ${clean} 
-             OR LOWER(COALESCE(xarici_izleme, '')) = ${clean}
-             OR LOWER(COALESCE(xarici_baglama, '')) = ${clean}
+          WHERE REGEXP_REPLACE(LOWER(TRIM(izleme_kodu)), '[[:space:]-]+', '', 'g') = ${cleanNorm}
+             OR REGEXP_REPLACE(LOWER(TRIM(COALESCE(baglama_nomre, ''))), '[[:space:]-]+', '', 'g') = ${cleanNorm}
+             OR REGEXP_REPLACE(LOWER(TRIM(COALESCE(xarici_izleme, ''))), '[[:space:]-]+', '', 'g') = ${cleanNorm}
+             OR REGEXP_REPLACE(LOWER(TRIM(COALESCE(xarici_baglama, ''))), '[[:space:]-]+', '', 'g') = ${cleanNorm}
+             OR (${isNumericOnly} AND REGEXP_REPLACE(LOWER(TRIM(izleme_kodu)), '[[:space:]-]+', '', 'g') = ${pdNorm})
           LIMIT 1
         `;
 
