@@ -101,7 +101,7 @@ module.exports = async (req, res) => {
         return res.status(401).json({ error: "İcazə verilmədi (Unauthorized)" });
       }
 
-      const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      const body = !req.body ? {} : typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
 
       // Bulk update handling
       if (body.bulk && Array.isArray(body.orders)) {
@@ -129,6 +129,10 @@ module.exports = async (req, res) => {
         return res.status(400).json({ error: "Məhsul adı və izləmə kodu vacibdir" });
       }
 
+      const toNum = (v) => {
+        const n = parseFloat(String(v ?? '').replace(',', '.'));
+        return Number.isFinite(n) ? n : 0;
+      };
       const orderId = id ? BigInt(id) : BigInt(Date.now());
       const orderDate = tarix || new Date().toISOString().split('T')[0];
       const stageDatesJson = stageDates ? JSON.stringify(stageDates) : '{}';
@@ -141,10 +145,10 @@ module.exports = async (req, res) => {
         )
         VALUES (
           ${orderId.toString()}, ${mehsul}, ${musteri || ''}, ${telefon || ''}, 
-          ${baglamaNomre || ''}, ${izlemeKodu}, 
+          ${baglamaNomre || ''}, ${String(izlemeKodu).trim()}, 
           ${xariciBaglama || ''}, ${xariciIzleme || ''},
-          ${Number(mayaCny) || 0}, ${Number(mayaAzn) || 0}, ${Number(kargo) || 0}, 
-          ${Number(satis) || 0}, ${status || 'sifaris verilib'}, 
+          ${toNum(mayaCny)}, ${toNum(mayaAzn)}, ${toNum(kargo)}, 
+          ${toNum(satis)}, ${status || 'sifaris verilib'}, 
           ${orderDate}, ${qeyd || ''}, ${stageDatesJson}::jsonb
         )
         ON CONFLICT (id) DO UPDATE SET

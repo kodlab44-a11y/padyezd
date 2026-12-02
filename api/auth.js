@@ -97,6 +97,7 @@ module.exports = async (req, res) => {
         const inputHash = hashPassword(String(password || '').trim(), salt);
 
         if (inputHash !== password_hash) {
+          await new Promise(r => setTimeout(r, 600));
           return res.status(401).json({ error: "Şifrə yanlışdır!" });
         }
 
@@ -126,20 +127,20 @@ module.exports = async (req, res) => {
 
       // ACTION D: CHANGE PASSWORD
       if (action === 'change-password') {
-        const checkToken = token || req.headers['x-admin-token'] || req.headers['x-admin-key'];
-        const rows = await sql`SELECT password_hash, salt, session_token FROM admin_auth WHERE id = 1 LIMIT 1`;
+        const rows = await sql`SELECT password_hash, salt FROM admin_auth WHERE id = 1 LIMIT 1`;
         if (rows.length === 0) {
           return res.status(400).json({ error: "Sistemdə şifrə yoxdur" });
         }
 
         const { password_hash, salt } = rows[0];
         const oldInput = String(password || '').trim();
+        if (!oldInput) {
+          return res.status(400).json({ error: "Cari şifrəni daxil edin!" });
+        }
+
         const inputHash = hashPassword(oldInput, salt);
-
-        const isOldPasswordValid = oldInput.length > 0 && inputHash === password_hash;
-        const isTokenValid = verifySessionToken(checkToken, rows[0]);
-
-        if ((oldInput.length > 0 && !isOldPasswordValid) || (!isOldPasswordValid && !isTokenValid)) {
+        if (inputHash !== password_hash) {
+          await new Promise(r => setTimeout(r, 600));
           return res.status(401).json({ error: "Cari şifrə yanlışdır!" });
         }
 

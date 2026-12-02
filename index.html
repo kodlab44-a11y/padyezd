@@ -470,7 +470,8 @@
     const formatDateDisplay = (dateStr) => {
       if (!dateStr) return "";
       try {
-        const parts = String(dateStr).split("-");
+        const cleanDate = String(dateStr).split("T")[0];
+        const parts = cleanDate.split("-");
         if (parts.length === 3) {
           return `${parts[2]}.${parts[1]}.${parts[0]}`;
         }
@@ -510,7 +511,9 @@
       };
 
       const copyToClipboard = (text) => {
-        navigator.clipboard.writeText(text);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(() => {});
+        }
         showToast(t("copied"));
       };
 
@@ -524,8 +527,12 @@
         setLoading(true);
         setSearchAttempted(true);
 
+        let serverResponded = false;
         try {
           const res = await fetch("/api/orders?code=" + encodeURIComponent(clean), { cache: "no-store" });
+          if (res.status === 404 || res.ok) {
+            serverResponded = true;
+          }
           if (res.ok) {
             const data = await res.json();
             if (data && (data.izlemeKodu || data.izleme_kodu)) {
@@ -548,27 +555,30 @@
           }
         } catch (err) {}
 
-        // Local Storage fallback
-        try {
-          const saved = localStorage.getItem("padyezd_orders");
-          if (saved) {
-            const parsed = JSON.parse(saved);
-            const found = parsed.find(
-              o => (o.izlemeKodu && o.izlemeKodu.toLowerCase() === clean)
-            );
-            if (found) {
-              setTrackedOrder({
-                ...found,
-                status: normalizeStage(found.status),
-                stageDates: found.stageDates || {}
-              });
-              window.location.hash = found.izlemeKodu;
-              setLoading(false);
-              showToast(t("toastFound"));
-              return;
+        // Local Storage fallback ONLY if server was unreachable
+        if (!serverResponded) {
+          try {
+            const saved = localStorage.getItem("padyezd_orders");
+            if (saved) {
+              const parsed = JSON.parse(saved);
+              const cleanNorm = clean.replace(/[\s-]+/g, "");
+              const found = parsed.find(
+                o => o.izlemeKodu && o.izlemeKodu.trim().toLowerCase().replace(/[\s-]+/g, "") === cleanNorm
+              );
+              if (found) {
+                setTrackedOrder({
+                  ...found,
+                  status: normalizeStage(found.status),
+                  stageDates: found.stageDates || {}
+                });
+                window.location.hash = found.izlemeKodu;
+                setLoading(false);
+                showToast(t("toastFound"));
+                return;
+              }
             }
-          }
-        } catch (e) {}
+          } catch (e) {}
+        }
 
         setTrackedOrder(null);
         setLoading(false);

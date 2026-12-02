@@ -196,6 +196,19 @@
       return "sifaris verilib";
     };
 
+    const getLocalTodayStr = () => {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    const toSafeNum = (v) => {
+      const n = parseFloat(String(v ?? '').replace(',', '.'));
+      return Number.isFinite(n) ? n : 0;
+    };
+
     function AdminApp() {
       const [theme, setTheme] = useState(() => localStorage.getItem("padyezd_theme") || "dark");
       const [isAuthed, setIsAuthed] = useState(() => !!sessionStorage.getItem("padyezd_admin_token"));
@@ -237,7 +250,7 @@
         kargo: "",
         satis: "",
         status: "sifaris verilib",
-        tarix: new Date().toISOString().split("T")[0],
+        tarix: getLocalTodayStr(),
         qeyd: "",
         stageDates: {}
       });
@@ -257,7 +270,9 @@
       };
 
       const copyToClipboard = (text, label = "Məlumat") => {
-        navigator.clipboard.writeText(text);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(() => {});
+        }
         showToast(`${label} kopyalandı!`);
       };
 
@@ -338,30 +353,8 @@
           if (res.ok) {
             const cloudOrders = await res.json();
             if (Array.isArray(cloudOrders)) {
-              const cloudIds = new Set(cloudOrders.map(o => String(o.id)));
-              const unsynced = localList.filter(o => !cloudIds.has(String(o.id)));
-              const syncedNow = [];
-
-              for (const item of unsynced) {
-                try {
-                  const sRes = await fetch("/api/orders", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", "x-admin-token": token },
-                    body: JSON.stringify(item)
-                  });
-                  if (sRes.ok) {
-                    syncedNow.push(item);
-                  }
-                } catch (e) {}
-              }
-
-              if (syncedNow.length > 0) {
-                showToast(`${syncedNow.length} gözləyən sifariş bazaya sinxronlaşdırıldı`);
-              }
-
-              const merged = [...syncedNow, ...cloudOrders];
-              setOrders(merged);
-              localStorage.setItem("padyezd_orders", JSON.stringify(merged));
+              setOrders(cloudOrders);
+              localStorage.setItem("padyezd_orders", JSON.stringify(cloudOrders));
               return;
             }
           }
@@ -549,15 +542,25 @@
       };
 
       const generateCodes = () => {
-        const rand = Math.floor(10000 + Math.random() * 90000);
-        return {
-          izlemeKodu: `PD-${rand}`
-        };
+        const existing = new Set(orders.map(o => String(o.izlemeKodu || '').trim().toUpperCase()));
+        let code = '';
+        for (let i = 0; i < 30; i++) {
+          const rand = Math.floor(10000 + Math.random() * 90000);
+          const candidate = `PD-${rand}`;
+          if (!existing.has(candidate)) {
+            code = candidate;
+            break;
+          }
+        }
+        if (!code) {
+          code = `PD-${Date.now().toString().slice(-6)}`;
+        }
+        return { izlemeKodu: code };
       };
 
       const openCreateModal = () => {
         const codes = generateCodes();
-        const todayStr = new Date().toISOString().split("T")[0];
+        const todayStr = getLocalTodayStr();
         setEditId(null);
         setFormData({
           mehsul: "",
@@ -592,7 +595,7 @@
           kargo: order.kargo || "",
           satis: order.satis || "",
           status: normalizeStage(order.status),
-          tarix: order.tarix || new Date().toISOString().split("T")[0],
+          tarix: order.tarix || getLocalTodayStr(),
           qeyd: order.qeyd || "",
           stageDates: order.stageDates || {}
         });
@@ -605,9 +608,13 @@
           showToast("Məhsul adını daxil edin", "error");
           return;
         }
+        if (!formData.izlemeKodu.trim()) {
+          showToast("İzləmə kodunu daxil edin", "error");
+          return;
+        }
 
         const codes = generateCodes();
-        const chosenDate = formData.tarix || new Date().toISOString().split("T")[0];
+        const chosenDate = formData.tarix || getLocalTodayStr();
         const updatedStageDates = { ...(formData.stageDates || {}) };
 
         const orderToSave = {
@@ -662,11 +669,11 @@
         const currentIdx = STAGE_KEYS.indexOf(normalizeStage(order.status));
         const nextIdx = Math.min(currentIdx + 1, STAGE_KEYS.length - 1);
         const nextStage = STAGE_KEYS[nextIdx];
-        const todayStr = new Date().toISOString().split("T")[0];
+        const todayStr = getLocalTodayStr();
 
         const updatedStageDates = {
           ...(order.stageDates || {}),
-          [nextIdx + 1]: todayStr
+          [nextIdx + 1]: (order.stageDates && order.stageDates[nextIdx + 1]) || todayStr
         };
 
         const updatedOrder = { 
@@ -687,7 +694,7 @@
         if (!order) return;
         const norm = normalizeStage(newStatus);
         const stageIdx = STAGE_KEYS.indexOf(norm) + 1;
-        const todayStr = new Date().toISOString().split("T")[0];
+        const todayStr = getLocalTodayStr();
 
         const updatedStageDates = {
           ...(order.stageDates || {}),
@@ -742,9 +749,9 @@
 
       // Live Profit Calculations for Modal
       const modalProfit = useMemo(() => {
-        const maya = parseFloat(formData.mayaAzn) || 0;
-        const kargo = parseFloat(formData.kargo) || 0;
-        const satis = parseFloat(formData.satis) || 0;
+        const maya = toSafeNum(formData.mayaAzn);
+        const kargo = toSafeNum(formData.kargo);
+        const satis = toSafeNum(formData.satis);
         const totalCost = maya + kargo;
         const netProfit = satis - totalCost;
         const marginPct = satis > 0 ? ((netProfit / satis) * 100).toFixed(1) : "0.0";
@@ -782,7 +789,7 @@
 
         const count = pastOrders.length;
         const currentOrderNo = count + 1;
-        const totalSpent = pastOrders.reduce((acc, o) => acc + (parseFloat(o.satis) || 0), 0);
+        const totalSpent = pastOrders.reduce((acc, o) => acc + (toSafeNum(o.satis)), 0);
         const avgSpent = (totalSpent / count).toFixed(2);
         const isVip = count >= 2;
 
@@ -815,7 +822,7 @@
       const handleBulkUpdateStage = async () => {
         if (selectedOrderIds.length === 0) return;
         setIsBulkUpdating(true);
-        const todayStr = new Date().toISOString().split("T")[0];
+        const todayStr = getLocalTodayStr();
         const stageIdx = STAGE_KEYS.indexOf(bulkStage) + 1;
 
         const updatedOrdersList = orders.map(o => {
@@ -902,9 +909,9 @@
         const escapeCsv = (str) => `"${String(str || '').replace(/"/g, '""')}"`;
 
         const rows = orders.map(o => {
-          const maya = parseFloat(o.mayaAzn) || 0;
-          const kargo = parseFloat(o.kargo) || 0;
-          const satis = parseFloat(o.satis) || 0;
+          const maya = toSafeNum(o.mayaAzn);
+          const kargo = toSafeNum(o.kargo);
+          const satis = toSafeNum(o.satis);
           const netProfit = (satis - (maya + kargo)).toFixed(2);
           const marginPct = satis > 0 ? (((satis - (maya + kargo)) / satis) * 100).toFixed(1) + "%" : "0.0%";
           const norm = normalizeStage(o.status);
@@ -933,7 +940,7 @@
         const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        const dateStr = new Date().toISOString().split("T")[0];
+        const dateStr = getLocalTodayStr();
         link.setAttribute("href", url);
         link.setAttribute("download", `PADYEZD_Hesabat_${dateStr}.csv`);
         document.body.appendChild(link);
@@ -951,9 +958,9 @@
         let totalCost = 0;
         
         orders.forEach(o => {
-          const s = parseFloat(o.satis) || 0;
-          const m = parseFloat(o.mayaAzn) || 0;
-          const k = parseFloat(o.kargo) || 0;
+          const s = toSafeNum(o.satis);
+          const m = toSafeNum(o.mayaAzn);
+          const k = toSafeNum(o.kargo);
           totalSales += s;
           totalCost += (m + k);
         });
@@ -1125,7 +1132,7 @@
               <div className={`px-4 py-2.5 rounded-xl font-mono text-xs flex items-center gap-2 border shadow-xl ${
                 toast.type === "error" ? "bg-rose-950/90 text-rose-300 border-rose-800" : isDark ? "bg-zinc-900/90 text-white border-zinc-700" : "bg-white text-zinc-900 border-zinc-300"
               }`}>
-                <Icons.Check size={14} className={toast.type === "error" ? "text-rose-400" : "text-emerald-400"} />
+                {toast.type === "error" ? <span className="text-rose-400 font-bold">✕</span> : <Icons.Check size={14} className="text-emerald-400" />}
                 <span>{toast.msg}</span>
               </div>
             </div>
@@ -1544,6 +1551,9 @@
                       value={oldPass}
                       onChange={(e) => setOldPass(e.target.value)}
                       placeholder="Köhnə şifrəniz..."
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       className={`w-full rounded-lg px-3 py-2 text-sm font-mono border focus:outline-none ${
                         isDark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-white border-zinc-300 text-black"
                       }`}
@@ -1559,6 +1569,9 @@
                       value={newPass}
                       onChange={(e) => setNewPass(e.target.value)}
                       placeholder="Yeni şifrənizi yazın..."
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       className={`w-full rounded-lg px-3 py-2 text-sm font-mono border focus:outline-none ${
                         isDark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-white border-zinc-300 text-black"
                       }`}
@@ -1690,7 +1703,7 @@
                             <label className="text-zinc-400 font-semibold text-[11px]">Sifariş Tarixi</label>
                             <button
                               type="button"
-                              onClick={() => setFormData({ ...formData, tarix: new Date().toISOString().split("T")[0] })}
+                              onClick={() => setFormData({ ...formData, tarix: getLocalTodayStr() })}
                               className="text-[10px] text-emerald-400 hover:underline"
                             >
                               Bugün
@@ -1711,7 +1724,7 @@
                             onChange={(e) => {
                               const newSt = e.target.value;
                               const newIdx = String(STAGE_KEYS.indexOf(normalizeStage(newSt)) + 1);
-                              const todayStr = new Date().toISOString().split("T")[0];
+                              const todayStr = getLocalTodayStr();
                               setFormData(prev => ({
                                 ...prev,
                                 status: newSt,
