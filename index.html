@@ -1048,6 +1048,11 @@
                 </div>
 
               </div>
+            ) : loading ? (
+              <div className="theme-card rounded-2xl p-10 text-center max-w-md mx-auto space-y-3 border">
+                <div className="w-7 h-7 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
+                <p className="text-xs font-mono text-zinc-500">{t("searching")}</p>
+              </div>
             ) : searchAttempted ? (
               <div className="theme-card rounded-2xl p-10 text-center max-w-md mx-auto space-y-3 border">
                 <div className="flex justify-center text-zinc-500">
