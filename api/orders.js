@@ -187,6 +187,10 @@ module.exports = async (req, res) => {
     return res.status(405).json({ error: "Method not allowed" });
   } catch (err) {
     console.error("API Error:", err);
-    return res.status(500).json({ error: err.message });
+    const msg = String(err && err.message ? err.message : err);
+    if (msg.includes('orders_izleme_kodu_key')) {
+      return res.status(409).json({ error: "Bu izləmə kodu artıq başqa sifarişdə istifadə olunub! Başqa kod yazın." });
+    }
+    return res.status(500).json({ error: msg });
   }
 };
